@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Geometry Dash Lite - Castelmuzio Edition</title>
+    <style>
+        :root {
+            --bg-color: #000;
+            --neon-blue: #00f2ff;
+            --neon-green: #39ff14;
+            --gold: #f1c40f;
+            --danger: #ff3131;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: var(--bg-color);
+            font-family: 'Segoe UI', Arial, sans-serif;
+            color: white;
+        }
+
+        /* Forza l'orientamento orizzontale su mobile */
+        #rotate-warning {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000; z-index: 9999; flex-direction: column;
+            justify-content: center; align-items: center; text-align: center;
+        }
+
+        @media screen and (orientation: portrait) {
+            #rotate-warning { display: flex; }
+        }
+
+        #game-wrapper {
+            position: relative; width: 100vw; height: 100vh;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+        canvas {
+            display: block; background: #050505;
+            max-width: 100%; max-height: 100%;
+            box-shadow: 0 0 50px rgba(0,0,0,0.5);
+        }
+
+        /* UI STRATI */
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; justify-content: center;
+            align-items: center; background: rgba(0,0,0,0.8); z-index: 10;
+            transition: opacity 0.3s;
+        }
+
+        .hidden { display: none !important; pointer-events: none; }
+
+        h1 { 
+            font-size: clamp(2rem, 10vw, 5rem); margin: 0; 
+            text-transform: uppercase; letter-spacing: 5px;
+            background: linear-gradient(to bottom, #fff 40%, var(--neon-blue));
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        }
+
+        .menu-grid {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px;
+            margin-top: 30px; width: 90%; max-width: 800px;
+        }
+
+        .lvl-btn {
+            background: rgba(255,255,255,0.05); border: 2px solid white;
+            color: white; padding: 15px; cursor: pointer; font-weight: bold;
+            text-transform: uppercase; transition: 0.2s;
+        }
+
+        .lvl-btn:hover { background: white; color: black; box-shadow: 0 0 15px white; }
+
+        /* HUD DURANTE IL GIOCO */
+        #hud {
+            position: absolute; top: 20px; width: 100%; pointer-events: none;
+            display: flex; flex-direction: column; align-items: center; z-index: 5;
+        }
+
+        .progress-container { width: 50%; height: 8px; background: rgba(255,255,255,0.1); border: 1px solid #fff; border-radius: 4px; }
+        #progress-fill { width: 0%; height: 100%; background: var(--neon-green); box-shadow: 0 0 10px var(--neon-green); }
+        #percent { font-weight: bold; margin-top: 5px; font-size: 1.2rem; }
+
+        #death-screen { background: rgba(255, 0, 0, 0.2); }
+    </style>
+</head>
+<body>
+
+    <div id="rotate-warning">
+        <h1>GIRA IL DISPOSITIVO</h1>
+        <p>Il gioco richiede la modalità orizzontale.</p>
+    </div>
+
+    <div id="game-wrapper">
+        <canvas id="gameCanvas"></canvas>
+
+        <div id="menu-screen" class="overlay">
+            <h1>GD LITE</h1>
+            <p style="color: var(--gold)">CASTELMUZIO EDITION</p>
+            <div class="menu-grid">
+                <button class="lvl-btn" onclick="startLevel(0)">1. Mea</button>
+                <button class="lvl-btn" onclick="startLevel(1)">2. Jack</button>
+                <button class="lvl-btn" onclick="startLevel(2)">3. Checco</button>
+                <button class="lvl-btn" onclick="startLevel(3)">4. Yuri</button>
+                <button class="lvl-btn" onclick="startLevel(4)" style="border-color: var(--danger); color: var(--danger)">5. IMPOSSIBILE</button>
+            </div>
+            <p style="margin-top: 20px; font-size: 0.8rem; opacity: 0.6;">CLICCA OVUNQUE PER SALTARE</p>
+        </div>
+
+        <div id="death-screen" class="overlay hidden">
+            <h1 style="background: none; -webkit-text-fill-color: var(--danger);">FAIL!</h1>
+            <p id="stats-text" style="font-size: 1.5rem;"></p>
+            <button class="lvl-btn" onclick="resetLevel()" style="width: 200px;">RIPROVA</button>
+            <button onclick="location.reload()" style="background:none; border:none; color:white; margin-top:20px; cursor:pointer;">MENU</button>
+        </div>
+
+        <div id="hud" class="hidden">
+            <div class="progress-container"><div id="progress-fill"></div></div>
+            <div id="percent">0%</div>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Audio - Se non metti file mp3 nella cartella, il gioco andrà comunque in silenzio
+    const menuMusic = new Audio('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3');
+    const gameMusic = new Audio('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3');
+    menuMusic.loop = true; gameMusic.loop = true;
+
+    // Costanti Engine
+    const GAME_W = 1280;
+    const GAME_H = 720;
+    const GROUND_Y = 600;
+    const PLAYER_X = 250;
+    const PLAYER_SIZE = 54;
+
+    let state = {
+        active: false,
+        camX: 0,
+        player: { y: 0, vy: 0, rot: 0, grounded: false },
+        currentLvl: 0
+    };
+
+    const levels = [
+        { name: "Mea", speed: 9.5, color: "#00f2ff", map: "   ^   ^   #   ^   #   ^^   #   ^   #   ^^   " },
+        { name: "Jack", speed: 12, color: "#ff00ff", map: " ^ ^ # ^ ^ ## ^ # ^^^ # ^ ^ # ^^ # ^^^ # " },
+        { name: "Checco", speed: 15, color: "#39ff14", map: " ^^ # ^^ # ^ # ^^^ # ^^ # ^ # ^^^ # ^^ # " },
+        { name: "Yuri", speed: 18, color: "#f1c40f", map: " ^ # ^^ # ^^^ # ^ # ^^ # ^^^ # ^^^^ # ^ # " },
+        { name: "IMPOSSIBLE", speed: 23, color: "#ff3131", map: " ^^^ # ^ # ^^^ # ^ # ^^^ # ^^^^ # ^^^ # ^^^ # " }
+    ];
+
+    function resize() {
+        const scale = Math.min(window.innerWidth / GAME_W, window.innerHeight / GAME_H);
+        canvas.width = GAME_W * scale;
+        canvas.height = GAME_H * scale;
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Gestione Input Migliorata
+    function triggerJump() {
+        if (!state.active) return;
+        if (state.player.grounded) {
+            state.player.vy = -18.5;
+            state.player.grounded = false;
+        }
+    }
+
+    // Listener per saltare (solo sul canvas per non disturbare i bottoni del menu)
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); triggerJump(); }, {passive: false});
+    canvas.addEventListener('mousedown', triggerJump);
+    window.addEventListener('keydown', (e) => { if(e.code === 'Space') triggerJump(); });
+
+    function startLevel(idx) {
+        state.currentLvl = idx;
+        state.active = true;
+        state.camX = 0;
+        state.player.y = GROUND_Y - PLAYER_SIZE;
+        state.player.vy = 0;
+        state.player.rot = 0;
+        state.player.grounded = true;
+
+        document.getElementById('menu-screen').classList.add('hidden');
+        document.getElementById('death-screen').classList.add('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        
+        menuMusic.pause();
+        gameMusic.currentTime = 0;
+        gameMusic.play().catch(() => {});
+        
+        requestAnimationFrame(gameLoop);
+    }
+
+    function resetLevel() { startLevel(state.currentLvl); }
+
+    function update() {
+        if (!state.active) return;
+        const lvl = levels[state.currentLvl];
+        
+        state.camX += lvl.speed;
+        state.player.vy += 1.1; // Gravità
+        state.player.y += state.player.vy;
+
+        // Collisione Suolo
+        if (state.player.y >= GROUND_Y - PLAYER_SIZE) {
+            state.player.y = GROUND_Y - PLAYER_SIZE;
+            state.player.vy = 0;
+            state.player.grounded = true;
+            state.player.rot = Math.round(state.player.rot / 90) * 90;
+        } else {
+            state.player.rot += 5;
+        }
+
+        // Progresso
+        const totalDist = lvl.map.length * 280 + 1500;
+        const prog = Math.min((state.camX / totalDist) * 100, 100);
+        document.getElementById('progress-fill').style.width = prog + '%';
+        document.getElementById('percent').innerText = Math.floor(prog) + '%';
+
+        // Collisioni Oggetti
+        const map = lvl.map;
+        for (let i = 0; i < map.length; i++) {
+            let x = 800 + (i * 280) - state.camX + PLAYER_X;
+            if (x < -100 || x > GAME_W) continue;
+
+            if (map[i] === '^') {
+                // Triangolo - Hitbox ridotta per essere più corretti
+                if (checkCol(PLAYER_X + 12, state.player.y + 10, PLAYER_SIZE - 24, PLAYER_SIZE - 10, x + 15, GROUND_Y - 45, 30, 45)) die(prog);
+            } else if (map[i] === '#') {
+                // Blocco
+                if (checkCol(PLAYER_X, state.player.y, PLAYER_SIZE, PLAYER_SIZE, x, GROUND_Y - 62, 62, 62)) {
+                    if (state.player.y + PLAYER_SIZE > GROUND_Y - 45) die(prog);
+                    else { state.player.y = GROUND_Y - 62 - PLAYER_SIZE; state.player.vy = 0; state.player.grounded = true; }
+                }
+            }
+        }
+        if (prog >= 100) state.active = false; // Vittoria (semplificata)
+    }
+
+    function checkCol(ax, ay, aw, ah, bx, by, bw, bh) {
+        return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+    }
+
+    function die(p) {
+        state.active = false;
+        gameMusic.pause();
+        document.getElementById('death-screen').classList.remove('hidden');
+        document.getElementById('stats-text').innerText = `${Math.floor(p)}%`;
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, GAME_W, GAME_H);
+        const lvl = levels[state.currentLvl];
+
+        // Sfondo Griglia Neon
+        ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+        let offset = state.camX % 100;
+        for(let i=0; i<GAME_W+100; i+=100) {
+            ctx.beginPath(); ctx.moveTo(i-offset, 0); ctx.lineTo(i-offset, GROUND_Y); ctx.stroke();
+        }
+
+        // Pavimento
+        ctx.fillStyle = lvl.color;
+        ctx.fillRect(0, GROUND_Y, GAME_W, 15);
+        ctx.shadowBlur = 15; ctx.shadowColor = lvl.color;
+
+        // Disegno Mappa
+        for (let i = 0; i < lvl.map.length; i++) {
+            let x = 800 + (i * 280) - state.camX + PLAYER_X;
+            if (lvl.map[i] === '^') {
+                ctx.beginPath(); ctx.moveTo(x, GROUND_Y); ctx.lineTo(x+31, GROUND_Y-52); ctx.lineTo(x+62, GROUND_Y); ctx.fill();
+            } else if (lvl.map[i] === '#') {
+                ctx.fillRect(x, GROUND_Y - 62, 62, 62);
+                ctx.strokeStyle = "white"; ctx.lineWidth = 2; ctx.strokeRect(x, GROUND_Y - 62, 62, 62);
+            }
+        }
+
+        // Giocatore
+        ctx.save();
+        ctx.translate(PLAYER_X + PLAYER_SIZE/2, state.player.y + PLAYER_SIZE/2);
+        ctx.rotate(state.player.rot * Math.PI / 180);
+        ctx.shadowBlur = 10; ctx.shadowColor = "white";
+        ctx.fillStyle = 'white';
+        ctx.fillRect(-PLAYER_SIZE/2, -PLAYER_SIZE/2, PLAYER_SIZE, PLAYER_SIZE);
+        ctx.strokeStyle = "black"; ctx.lineWidth = 3;
+        ctx.strokeRect(-PLAYER_SIZE/2, -PLAYER_SIZE/2, PLAYER_SIZE, PLAYER_SIZE);
+        ctx.restore();
+        
+        ctx.shadowBlur = 0;
+    }
+
+    function gameLoop() {
+        if (!state.active) return;
+        update();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    // Avvio iniziale musica menu al primo click
+    window.addEventListener('click', () => menuMusic.play(), {once: true});
+</script>
+</body>
+</html>
